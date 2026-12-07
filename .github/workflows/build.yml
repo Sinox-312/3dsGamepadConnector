@@ -1,16 +1,85 @@
-name: Build iOS
+
+name: Build 3DS Gamepad Connector
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: macos-latest
+    name: Compile iOS application
+    runs-on: macos-15-intel
 
     steps:
-      - name: Checkout
+      - name: Download source code
         uses: actions/checkout@v4
 
-      - name: Build
+      - name: Check Xcode
+        run: xcodebuild -version
+
+      - name: Find Xcode project and scheme
+        id: project
+        shell: bash
         run: |
-          xcodebuild -list
+          set -e
+
+          PROJECT=$(find . -maxdepth 3 \
+            -name "*.xcodeproj" -print -quit)
+
+          if [ -z "$PROJECT" ]; then
+            echo "No Xcode project found"
+            exit 1
+          fi
+
+          echo "Project: $PROJECT"
+
+          SCHEME=$(xcodebuild -list -json \
+            -project "$PROJECT" |
+            python3 -c \
+            'import json,sys; print(json.load(sys.stdin)["project"]["schemes"][0])')
+
+          if [ -z "$SCHEME" ]; then
+            echo "No scheme found"
+            exit 1
+          fi
+
+          echo "Project=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "Scheme=$SCHEME" >> "$GITHUB_OUTPUT"
+
+          echo "Selected scheme: $SCHEME"
+
+      - name: Build for iPhone
+        run: |
+          xcodebuild \
+            -project "${{ steps.project.outputs.Project }}" \
+            -scheme "${{ steps.project.outputs.Scheme }}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/Build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package application
+        run: |
+          APP=$(find "$RUNNER_TEMP/Build/Build/Products/Release-iphoneos" \
+            -maxdepth 1 -name "*.app" -print -quit)
+
+          if [ -z "$APP" ]; then
+            echo "Application not found"
+            exit 1
+          fi
+
+          ditto -c -k --sequesterRsrc \
+            --keepParent "$APP" \
+            "$RUNNER_TEMP/3DSGamepadConnector.zip"
+
+      - name: Upload compiled application
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3DSGamepadConnector-iOS
+          path: ${{ runner.temp }}/3DSGamepadConnector.zip
+          if-no-files-found: error
+          retention-days: 7
