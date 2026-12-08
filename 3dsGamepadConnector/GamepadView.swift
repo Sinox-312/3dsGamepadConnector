@@ -30,6 +30,14 @@ struct GamepadView: View {
     
     
     var body: some View {
+                VStack {
+         Image("GamepadLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 130, height: 130)
+                .padding(.top, 20)
+        }
+       
         Spacer()
         VStack {
             TextField(
